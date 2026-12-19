@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>ClimbersHud</AssemblyName>
+    <RootNamespace>ClimbersHud</RootNamespace>
+    <Version>1.0.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <DebugType>embedded</DebugType>
+    <!-- Keeps local folder paths (and so the user name) out of the DLL. -->
+    <PathMap>$(MSBuildProjectDirectory)=/ClimbersHud</PathMap>
+    <!-- Override with: dotnet build -p:PeakDir=/path/to/PEAK -->
+    <PeakDir Condition="'$(PeakDir)' == ''">$(HOME)/snap/steam/common/.local/share/Steam/steamapps/common/PEAK</PeakDir>
+    <Managed>$(PeakDir)/PEAK_Data/Managed</Managed>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(Managed)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Managed)/Zorro.Core.Runtime.dll" Private="false" />
+    <Reference Include="$(Managed)/Photon*.dll" Private="false" />
+    <Reference Include="$(Managed)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(Managed)/UnityEngine*.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Release builds also produce a Thunderstore / mod manager zip. -->
+  <Target Name="PackageMod" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <Stage>$(MSBuildProjectDirectory)/obj/stage</Stage>
+    </PropertyGroup>
+    <ItemGroup>
+      <PackageFile Include="package/*;README.md" />
+    </ItemGroup>
+    <RemoveDir Directories="$(Stage)" />
+    <Copy SourceFiles="@(PackageFile)" DestinationFolder="$(Stage)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(Stage)/plugins" />
+    <MakeDir Directories="dist" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="dist/ClimbersHud-$(Version).zip" Overwrite="true" />
+  </Target>
+</Project>

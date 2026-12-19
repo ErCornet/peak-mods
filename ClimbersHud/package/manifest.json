@@ -1,0 +1,7 @@
+{
+  "name": "ClimbersHud",
+  "version_number": "1.0.0",
+  "website_url": "",
+  "description": "Client-side HUD: altitude, distance to the next campfire, exact stamina and status percentages, clock and fog timer.",
+  "dependencies": ["BepInEx-BepInExPack_PEAK-5.4.75301"]
+}
