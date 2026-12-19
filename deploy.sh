@@ -22,6 +22,7 @@ usage() {
     echo "Usage: $0 setup            install BepInEx $BEPINEX_VERSION into the local game (needed once)"
     echo "       $0 dev [mod]        build and copy into the local game (all mods when none is given)"
     echo "       $0 package [mod]    build in Release and make the Thunderstore zip in <mod>/dist/ (all mods when none is given)"
+    echo "       $0 installer [mod]  make dist/PeakMods-Windows.zip, which players on Windows install with a double-click (all mods when none is given)"
     echo "       $0 clean [mod]      remove the deployed mod and build outputs (all mods when none is given)"
     echo "Mods: ${ALL_MODS[*]}"
     echo "Game: $GAME_DIR (override with PEAK_DIR)"
@@ -58,6 +59,12 @@ build() {
     dotnet build "$ROOT_DIR/$1" -c "$2" -p:PeakDir="$GAME_DIR"
 }
 
+# Extracts the BepInEx pack into $1/BepInExPack_PEAK (next to it: the Thunderstore metadata).
+download_bepinex() {
+    curl -fSL --retry 2 -o "$1/bepinex.zip" "$BEPINEX_URL"
+    unzip -q "$1/bepinex.zip" -d "$1"
+}
+
 # ---------------------------------------------------------------- commands
 
 deploy_setup() {
@@ -68,10 +75,8 @@ deploy_setup() {
         echo "=== Installing BepInEx $BEPINEX_VERSION ==="
         TMP_DIR="$(mktemp -d)"
         trap 'rm -rf "$TMP_DIR"' EXIT
-        curl -fSL --retry 2 -o "$TMP_DIR/bepinex.zip" "$BEPINEX_URL"
-        unzip -q "$TMP_DIR/bepinex.zip" -d "$TMP_DIR/pack"
-        # The game files are in a subfolder of the zip, next to the Thunderstore metadata.
-        cp -r "$TMP_DIR/pack/BepInExPack_PEAK/." "$GAME_DIR/"
+        download_bepinex "$TMP_DIR"
+        cp -r "$TMP_DIR/BepInExPack_PEAK/." "$GAME_DIR/"
         mkdir -p "$PLUGINS_DIR"
     fi
 
@@ -108,6 +113,31 @@ deploy_package() {
     done
 }
 
+# BepInEx is in the zip, so that players need nothing else.
+deploy_installer() {
+    select_mods "${1:-}"
+    require_game
+    TMP_DIR="$(mktemp -d)"
+    trap 'rm -rf "$TMP_DIR"' EXIT
+    local stage="$TMP_DIR/PeakMods" zip="$ROOT_DIR/dist/PeakMods-Windows.zip"
+
+    cp -r "$ROOT_DIR/installer" "$stage"
+    mkdir -p "$stage/files/mods" "$ROOT_DIR/dist"
+    for mod in "${SELECTED_MODS[@]}"; do
+        echo "=== Building $mod ==="
+        build "$mod" Release
+        cp "$ROOT_DIR/$mod/bin/Release/netstandard2.1/$mod.dll" "$stage/files/mods/"
+    done
+
+    echo "=== Adding BepInEx $BEPINEX_VERSION ==="
+    download_bepinex "$TMP_DIR"
+    mv "$TMP_DIR/BepInExPack_PEAK" "$stage/files/BepInEx"
+
+    rm -f "$zip"
+    (cd "$TMP_DIR" && zip -qr "$zip" PeakMods)
+    echo "=== Installer complete: $zip (${SELECTED_MODS[*]}) ==="
+}
+
 # BepInEx, the mods' settings (BepInEx/config) and the packages in dist/ are kept.
 deploy_clean() {
     select_mods "${1:-}"
@@ -123,6 +153,7 @@ case "${1:-}" in
     setup) deploy_setup ;;
     dev) deploy_dev "${2:-}" ;;
     package) deploy_package "${2:-}" ;;
+    installer) deploy_installer "${2:-}" ;;
     clean) deploy_clean "${2:-}" ;;
     *) usage ;;
 esac

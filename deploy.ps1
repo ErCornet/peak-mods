@@ -57,6 +57,7 @@ function Show-Usage {
     Write-Host "Usage: .\deploy.ps1 setup            install BepInEx $BepInExVersion into the local game (needed once)"
     Write-Host "       .\deploy.ps1 dev [mod]        build and copy into the local game (all mods when none is given)"
     Write-Host "       .\deploy.ps1 package [mod]    build in Release and make the Thunderstore zip in <mod>/dist/ (all mods when none is given)"
+    Write-Host "       .\deploy.ps1 installer [mod]  make dist/PeakMods-Windows.zip, which players on Windows install with a double-click (all mods when none is given)"
     Write-Host "       .\deploy.ps1 clean [mod]      remove the deployed mod and build outputs (all mods when none is given)"
     Write-Host "Mods: $AllMods"
     Write-Host "Game: $game (override with the PEAK_DIR environment variable)"
@@ -101,6 +102,19 @@ function Remove-IfPresent([string]$Path) {
     }
 }
 
+function New-TempFolder {
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    return $temp
+}
+
+# Extracts the BepInEx pack into $Folder/BepInExPack_PEAK (next to it: the Thunderstore metadata).
+function Save-BepInEx([string]$Folder) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $BepInExUrl -OutFile "$Folder/bepinex.zip" -UseBasicParsing
+    Expand-Archive -LiteralPath "$Folder/bepinex.zip" -DestinationPath $Folder
+}
+
 # ---------------------------------------------------------------- commands
 
 function Invoke-Setup {
@@ -112,14 +126,10 @@ function Invoke-Setup {
     Assert-GameClosed
 
     Write-Host "=== Installing BepInEx $BepInExVersion ==="
-    $temp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
-    New-Item -ItemType Directory -Path $temp | Out-Null
+    $temp = New-TempFolder
     try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $BepInExUrl -OutFile "$temp/bepinex.zip" -UseBasicParsing
-        Expand-Archive -LiteralPath "$temp/bepinex.zip" -DestinationPath "$temp/pack"
-        # The game files are in a subfolder of the zip, next to the Thunderstore metadata.
-        Get-ChildItem -LiteralPath "$temp/pack/BepInExPack_PEAK" -Force |
+        Save-BepInEx $temp
+        Get-ChildItem -LiteralPath "$temp/BepInExPack_PEAK" -Force |
             Copy-Item -Destination $GameDir -Recurse -Force
         New-Item -ItemType Directory -Path $PluginsDir -Force | Out-Null
     }
@@ -157,6 +167,33 @@ function Invoke-Package {
     }
 }
 
+# BepInEx is in the zip, so that players need nothing else.
+function Invoke-Installer {
+    $mods = @(Get-SelectedMods)
+    Assert-Game
+    $zip = "$PSScriptRoot/dist/PeakMods-Windows.zip"
+    $temp = New-TempFolder
+    try {
+        $stage = "$temp/PeakMods"
+        Copy-Item -LiteralPath "$PSScriptRoot/installer" -Destination $stage -Recurse
+        New-Item -ItemType Directory -Path "$stage/files/mods", "$PSScriptRoot/dist" -Force | Out-Null
+        foreach ($name in $mods) {
+            Write-Host "=== Building $name ==="
+            Invoke-Build $name 'Release'
+            Copy-Item -LiteralPath "$PSScriptRoot/$name/bin/Release/netstandard2.1/$name.dll" -Destination "$stage/files/mods"
+        }
+
+        Write-Host "=== Adding BepInEx $BepInExVersion ==="
+        Save-BepInEx $temp
+        Move-Item -LiteralPath "$temp/BepInExPack_PEAK" -Destination "$stage/files/BepInEx"
+        Compress-Archive -LiteralPath $stage -DestinationPath $zip -Force
+    }
+    finally {
+        Remove-Item -LiteralPath $temp -Recurse -Force
+    }
+    Write-Host "=== Installer complete: $zip ($mods) ==="
+}
+
 # BepInEx, the mods' settings (BepInEx/config) and the packages in dist/ are kept.
 function Invoke-Clean {
     $mods = @(Get-SelectedMods)
@@ -177,6 +214,7 @@ switch ($Command) {
     'setup' { Invoke-Setup }
     'dev' { Invoke-Dev }
     'package' { Invoke-Package }
+    'installer' { Invoke-Installer }
     'clean' { Invoke-Clean }
     default { Show-Usage; exit 1 }
 }
