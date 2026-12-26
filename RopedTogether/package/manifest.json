@@ -1,0 +1,7 @@
+{
+  "name": "RopedTogether",
+  "version_number": "1.0.0",
+  "website_url": "",
+  "description": "Tie players together with a rope. When one falls, the players tied to them share the weight. Every tied player needs the mod.",
+  "dependencies": ["BepInEx-BepInExPack_PEAK-5.4.75301"]
+}
