@@ -20,32 +20,37 @@ done
 
 usage() {
     echo "Usage: $0 setup            install BepInEx $BEPINEX_VERSION into the local game (needed once)"
-    echo "       $0 dev [mod]        build and copy into the local game (all mods when none is given)"
-    echo "       $0 package [mod]    build in Release and make the Thunderstore zip in <mod>/dist/ (all mods when none is given)"
-    echo "       $0 installer [mod]  make dist/PeakMods-Windows.zip, which players on Windows install with a double-click (all mods when none is given)"
-    echo "       $0 clean [mod]      remove the deployed mod and build outputs (all mods when none is given)"
+    echo "       $0 dev [mods]       build and copy into the local game (all mods when none is given)"
+    echo "       $0 package [mods]   build in Release and make the Thunderstore zip in <mod>/dist/ (all mods when none is given)"
+    echo "       $0 installer [mods] make dist/PeakMods-Windows.zip, which players on Windows install with a double-click (all mods when none is given)"
+    echo "       $0 clean [mods]     remove the deployed mod and build outputs (all mods when none is given)"
     echo "Mods: ${ALL_MODS[*]}"
     echo "Game: $GAME_DIR (override with PEAK_DIR)"
     exit 1
 }
 
-# Fills SELECTED_MODS with the mod given (matched case-insensitively), or all of them.
+# Fills SELECTED_MODS with the mods given (matched case-insensitively), or all of them.
 select_mods() {
-    if [[ -z "${1:-}" ]]; then
+    if [[ $# -eq 0 ]]; then
         SELECTED_MODS=("${ALL_MODS[@]}")
         return
     fi
 
-    local mod
-    for mod in "${ALL_MODS[@]}"; do
-        if [[ "${mod,,}" == "${1,,}" ]]; then
-            SELECTED_MODS=("$mod")
-            return
+    SELECTED_MODS=()
+    local wanted mod found
+    for wanted in "$@"; do
+        found=""
+        for mod in "${ALL_MODS[@]}"; do
+            if [[ "${mod,,}" == "${wanted,,}" ]]; then
+                SELECTED_MODS+=("$mod")
+                found=1
+            fi
+        done
+        if [[ -z "$found" ]]; then
+            echo "Unknown mod: $wanted (expected one of: ${ALL_MODS[*]})" >&2
+            exit 1
         fi
     done
-
-    echo "Unknown mod: $1 (expected one of: ${ALL_MODS[*]})" >&2
-    exit 1
 }
 
 require_game() {
@@ -85,7 +90,7 @@ deploy_setup() {
 }
 
 deploy_dev() {
-    select_mods "${1:-}"
+    select_mods "$@"
     require_game
     if [[ ! -f "$GAME_DIR/BepInEx/core/BepInEx.dll" ]]; then
         echo "BepInEx is not installed in the game: run '$0 setup' first." >&2
@@ -104,7 +109,7 @@ deploy_dev() {
 
 # The zip itself is made by the project's PackageMod target.
 deploy_package() {
-    select_mods "${1:-}"
+    select_mods "$@"
     require_game
     for mod in "${SELECTED_MODS[@]}"; do
         echo "=== Packaging $mod ==="
@@ -115,7 +120,7 @@ deploy_package() {
 
 # BepInEx is in the zip, so that players need nothing else.
 deploy_installer() {
-    select_mods "${1:-}"
+    select_mods "$@"
     require_game
     TMP_DIR="$(mktemp -d)"
     trap 'rm -rf "$TMP_DIR"' EXIT
@@ -140,7 +145,7 @@ deploy_installer() {
 
 # BepInEx, the mods' settings (BepInEx/config) and the packages in dist/ are kept.
 deploy_clean() {
-    select_mods "${1:-}"
+    select_mods "$@"
     for mod in "${SELECTED_MODS[@]}"; do
         rm -fv "$PLUGINS_DIR/$mod.dll"
         rm -rf "$ROOT_DIR/$mod/bin" "$ROOT_DIR/$mod/obj"
@@ -151,9 +156,9 @@ deploy_clean() {
 
 case "${1:-}" in
     setup) deploy_setup ;;
-    dev) deploy_dev "${2:-}" ;;
-    package) deploy_package "${2:-}" ;;
-    installer) deploy_installer "${2:-}" ;;
-    clean) deploy_clean "${2:-}" ;;
+    dev) shift; deploy_dev "$@" ;;
+    package) shift; deploy_package "$@" ;;
+    installer) shift; deploy_installer "$@" ;;
+    clean) shift; deploy_clean "$@" ;;
     *) usage ;;
 esac
