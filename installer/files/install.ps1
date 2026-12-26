@@ -44,13 +44,29 @@ function Find-Game {
     return ''
 }
 
+# True when $Folder holds BepInEx and at least one mod, as in the extracted zip.
+function Test-Source([string]$Folder) {
+    return (Test-Path -LiteralPath "$Folder/BepInEx") -and (Test-Path -Path "$Folder/mods/*.dll")
+}
+
 try {
     Write-Host '=== PEAK mods ==='
-    # The installer folder of the repository has no mods: they are added when PeakMods-Windows.zip is built.
-    if (-not (Test-Path -LiteralPath "$PSScriptRoot/BepInEx") -or -not (Test-Path -Path "$PSScriptRoot/mods/*.dll")) {
-        throw ('This folder holds only the source of the installer, without the mods. ' +
-            'Download PeakMods-Windows.zip (in the dist folder of the repository), extract it, ' +
-            'then run "Install PEAK mods.bat" from the extracted folder.')
+    $source = $PSScriptRoot
+    $temp = ''
+    # The installer folder of the repository has no mods: they are in the zip built next to it, in dist.
+    if (-not (Test-Source $source)) {
+        $zip = "$PSScriptRoot/../../dist/PeakMods-Windows.zip"
+        if (-not (Test-Path -LiteralPath $zip)) {
+            throw ('This folder holds only the source of the installer, without the mods. ' +
+                'Download PeakMods-Windows.zip, extract it, then run "Install PEAK mods.bat" from the extracted folder.')
+        }
+        Write-Host 'Unpacking PeakMods-Windows.zip from the repository...'
+        $temp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
+        Expand-Archive -LiteralPath $zip -DestinationPath $temp
+        $source = "$temp/PeakMods/files"
+        if (-not (Test-Source $source)) {
+            throw "PeakMods-Windows.zip holds no mods: $zip"
+        }
     }
 
     $game = Find-Game
@@ -69,12 +85,12 @@ try {
     }
     else {
         Write-Host 'Installing BepInEx (the mod loader)...'
-        Get-ChildItem -LiteralPath "$PSScriptRoot/BepInEx" -Force | Copy-Item -Destination $game -Recurse -Force
+        Get-ChildItem -LiteralPath "$source/BepInEx" -Force | Copy-Item -Destination $game -Recurse -Force
     }
 
     $plugins = "$game/BepInEx/plugins"
     New-Item -ItemType Directory -Path $plugins -Force | Out-Null
-    foreach ($dll in Get-ChildItem -Path "$PSScriptRoot/mods/*.dll") {
+    foreach ($dll in Get-ChildItem -Path "$source/mods/*.dll") {
         Write-Host "Installing $($dll.BaseName)..."
         Copy-Item -LiteralPath $dll.FullName -Destination $plugins -Force
     }
@@ -86,4 +102,9 @@ catch {
     Write-Host ''
     Write-Host "Installation failed: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
+}
+finally {
+    if ($temp) {
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
