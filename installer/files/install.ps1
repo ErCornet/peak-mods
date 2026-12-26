@@ -46,6 +46,13 @@ function Find-Game {
 
 try {
     Write-Host '=== PEAK mods ==='
+    # The installer folder of the repository has no mods: they are added when PeakMods-Windows.zip is built.
+    if (-not (Test-Path -LiteralPath "$PSScriptRoot/BepInEx") -or -not (Test-Path -Path "$PSScriptRoot/mods/*.dll")) {
+        throw ('This folder holds only the source of the installer, without the mods. ' +
+            'Download PeakMods-Windows.zip (in the dist folder of the repository), extract it, ' +
+            'then run "Install PEAK mods.bat" from the extracted folder.')
+    }
+
     $game = Find-Game
     if (-not $game) {
         throw 'PEAK.exe was not found. Install PEAK with Steam, then run this again.'
